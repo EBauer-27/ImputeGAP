@@ -1,9 +1,14 @@
-import tensorflow as tf
 import numpy as np
+
+#import tensorflow as tf
+##IF USING TF 2 use following import to still use TF < 2.0 Functionalities
+import tensorflow.compat.v1 as tf
+#tf.disable_v2_behavior()
+
 from tensorflow_probability import distributions as tfd
-import tf_keras
+#import tf_keras
 from tqdm import tqdm 
-import math
+#import math
 
 import imputegap.tools.utils as ult_imp
 
@@ -23,7 +28,7 @@ def reduce_logmeanexp(x, axis, eps=1e-5):
         log_mean_exp: A `Tensor` representing `log(Avg{exp(x): x})`.
     """
     x_max = tf.reduce_max(x, axis=axis, keepdims=True)
-    return tf.math.log(tf.reduce_mean(
+    return tf.log(tf.reduce_mean(
             tf.exp(x - x_max), axis=axis, keepdims=True) + eps) + x_max
 
 
@@ -240,7 +245,7 @@ def dataloader(ts_m, config, seq_len=48, seed=27, sliding_windows=1, tr_ratio=0.
                                                  .batch(config['train']['batch_size'], drop_remainder=True)
 
     tf_impute_gap = tf.data.Dataset.from_tensor_slices((x_imp, 1.0 - mask_imp))\
-                                                        .batch(config['train']['batch_size'], drop_remainder=True)
+                                                        .batch(config['train']['batch_size'])
 
 
     return tf_train, tf_val, tf_test, tf_impute_gap, x_train.shape[0], param
@@ -323,11 +328,12 @@ def train(model, config, train_loader, n_train, valid_loader, foldername="", ver
     if verbose:
         print(f"\n\ntraining of the GP-VAE model:")
 
-        # so far no GPU support
-        print("GPU support: ", tf.config.list_physical_devices('GPU'))
+        # so far no GPU support - not migrated version, so no GPU comaptibility with UBLIX GPU
+        #print("GPU support: ", tf.test.is_gpu_available())
 
+    _ = tf.compat.v1.train.get_or_create_global_step()
     trainable_vars = model.get_trainable_vars()
-    optimizer = tf_keras.optimizers.Adam(learning_rate=float(config["train"]["learning_rate"])) 
+    optimizer = tf.keras.optimizers.Adam(learning_rate=float(config["train"]["learning_rate"]))
      
     if verbose:
         print("Encoder: ", model.encoder.net.summary())
@@ -347,29 +353,35 @@ def train(model, config, train_loader, n_train, valid_loader, foldername="", ver
 
     valid_loader = iter(valid_loader)
 
+    losses_train = []
+    losses_val = []
+
     pbar = tqdm(enumerate(train_loader.take(num_steps)), total=num_steps, desc="Training")
     for i, (x_seq, m_seq) in pbar:
         try:
             with tf.GradientTape() as tape:
-                tape.watch(trainable_vars)
+                #tape.watch(trainable_vars)
                 loss = model.compute_loss(x_seq, m_mask=m_seq)
-            grads = tape.gradient(loss, trainable_vars)
+                losses_train.append(loss.numpy())
+            grads = tape.gradient(loss, [v.value for v in trainable_vars])
             grads = [np.nan_to_num(grad) for grad in grads]
             grads, global_norm = tf.clip_by_global_norm(grads, float(config["train"]["gradient_clip"])) 
             optimizer.apply_gradients(zip(grads, trainable_vars))
 
             if i % eval_interval == 0:
-                x_val_batch, m_val_batch = next(valid_loader)
+                x_val_batch, m_val_batch = valid_loader.get_next()
                 val_loss, val_nll, val_kl = model.compute_loss(x_val_batch, m_mask=m_val_batch, return_parts=True)
+                losses_val.append(val_loss.numpy())
                 pbar.set_postfix(train=f"{float(loss):.3f}", val=f"{float(val_loss):.3f}",
                                  nll=f"{float(val_nll):.3f}", kl=f"{float(val_kl):.3f}")
 
                 # Update learning rate (used only for physionet with decay=0.5)
                 if i > 0 and i % (10*eval_interval) == 0:
-                    optimizer.learning_rate = max(0.5 * optimizer.learning_rate, 0.1 * float(config["train"]["learning_rate"]))
+                    optimizer.learning_rate = max(0.5 * optimizer.learning_rate.numpy(), 0.1 * float(config["train"]["learning_rate"]))
         
         except KeyboardInterrupt:
             print("\n Training interrupted, saving current state.")
+            break
 
     # TODO Doesn't save so far
     # if foldername != "":

@@ -11,8 +11,8 @@ ts = TimeSeries()
 
 
 # load and normalize the dataset from the library
-ts.load_series(utils.search_path("stock-exchange"), normalizer=None)
-#ts.load_series(utils.search_path("eeg-alcohol"), normalizer=None)
+#ts.load_series(utils.search_path("stock-exchange"), normalizer=None)
+ts.load_series(utils.search_path("eeg-alcohol"), normalizer=None)
 #ts.load_series(utils.search_path("traffic"), normalizer=None)
 #ts.load_series(utils.search_path("sport-activity"), normalizer="z_score")
 
@@ -32,7 +32,7 @@ imputer.score(ts.data, imputer.recov_data)
 ts.print_results(imputer.metrics)
 
 # plot the recovered time series
-ts.plot(input_data=ts.data, incomp_data=ts_m, recov_data=imputer.recov_data, nbr_series=1, series_range=1, nbr_val=1000, algorithm=imputer.algorithm, save_path="./imputegap_assets/imputation/Report", cont_rate="30")
+ts.plot(input_data=ts.data, incomp_data=ts_m)
 
 # TODO fix problem with benchmark
 # Recomending to use GAIN, BRITS and MeanImpute and Forward Imputation

@@ -6,6 +6,13 @@ import imputegap.tools.utils as ult_imp
 from imputegap.wrapper.AlgoPython.GPVAE.models import *
 
 
+#os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+
+import tensorflow.compat.v1 as tf
+#tf.disable_v2_behavior()
+
+
+
 # TODO: include Norm as adaptable parameter
 def recoverGPVAE(ts_m, model_type="gp-vae", seq_len=-1, batch_size=-1, epochs=40, length_scale=2.0, window_size=-1, sliding_windows=1, norm=True, tr_ratio=0.7, seed=27, verbose=True):
     """Main function to recover the ImputeGAP Time Series Datasets.

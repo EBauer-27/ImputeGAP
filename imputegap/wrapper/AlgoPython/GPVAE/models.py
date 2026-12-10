@@ -8,13 +8,15 @@ from imputegap.wrapper.AlgoPython.GPVAE.utils import *
 from imputegap.wrapper.AlgoPython.GPVAE.nn_utils import *
 from imputegap.wrapper.AlgoPython.GPVAE.gp_kernel import *
 from tensorflow_probability import distributions as tfd
-import tensorflow as tf
+#import tensorflow as tf
+import tensorflow.compat.v1 as tf
+#tf.disable_v2_behavior()
 import numpy as np
 
 
 # Encoders
 
-class DiagonalEncoder(tf_keras.Model):
+class DiagonalEncoder(tf.keras.Model):
     def __init__(self, z_size, hidden_sizes=(64, 64), **kwargs):
         """ Encoder with factorized Normal posterior over temporal dimension
             Used by disjoint VAE and HI-VAE with Standard Normal prior
@@ -33,7 +35,7 @@ class DiagonalEncoder(tf_keras.Model):
           scale_diag=tf.nn.softplus(mapped[..., self.z_size:]))
 
 
-class JointEncoder(tf_keras.Model):
+class JointEncoder(tf.keras.Model):
     def __init__(self, z_size, hidden_sizes=(64, 64), window_size=3, transpose=False, **kwargs):
         """ Encoder with 1d-convolutional network and factorized Normal posterior
             Used by joint VAE and HI-VAE with Standard Normal prior or GP-VAE with factorized Normal posterior
@@ -62,7 +64,7 @@ class JointEncoder(tf_keras.Model):
                     scale_diag=tf.nn.softplus(mapped[..., self.z_size:]))
 
 
-class BandedJointEncoder(tf_keras.Model):
+class BandedJointEncoder(tf.keras.Model):
     def __init__(self, z_size, hidden_sizes=(64, 64), window_size=3, data_type=None, **kwargs):
         """ Encoder with 1d-convolutional network and multivariate Normal posterior
             Used by GP-VAE with proposed banded covariance matrix
@@ -80,7 +82,7 @@ class BandedJointEncoder(tf_keras.Model):
         self.data_type = data_type
 
     def __call__(self, x):
-        mapped = self.net(x)    # [batch, time steps, features]
+        mapped = self.net(x)
 
         batch_size = mapped.shape.as_list()[0]
         time_length = mapped.shape.as_list()[1]
@@ -88,7 +90,7 @@ class BandedJointEncoder(tf_keras.Model):
         # Obtain mean and precision matrix components
         num_dim = len(mapped.shape.as_list())
         perm = list(range(num_dim - 2)) + [num_dim - 1, num_dim - 2]
-        mapped_transposed = tf.transpose(mapped, perm=perm)     # [batch, features, time steps]
+        mapped_transposed = tf.transpose(mapped, perm=perm)
         mapped_mean = mapped_transposed[:, :self.z_size]
         mapped_covar = mapped_transposed[:, self.z_size:]
 
@@ -101,10 +103,10 @@ class BandedJointEncoder(tf_keras.Model):
         mapped_reshaped = tf.reshape(mapped_covar, [batch_size, self.z_size, 2*time_length])
 
         dense_shape = [batch_size, self.z_size, time_length, time_length]
-        idxs_1 = np.repeat(np.arange(batch_size), self.z_size*(2*time_length-1))    
-        idxs_2 = np.tile(np.repeat(np.arange(self.z_size), (2*time_length-1)), batch_size)  
-        idxs_3 = np.tile(np.concatenate([np.arange(time_length), np.arange(time_length-1)]), batch_size*self.z_size)  
-        idxs_4 = np.tile(np.concatenate([np.arange(time_length), np.arange(1,time_length)]), batch_size*self.z_size)    
+        idxs_1 = np.repeat(np.arange(batch_size), self.z_size*(2*time_length-1))
+        idxs_2 = np.tile(np.repeat(np.arange(self.z_size), (2*time_length-1)), batch_size)
+        idxs_3 = np.tile(np.concatenate([np.arange(time_length), np.arange(time_length-1)]), batch_size*self.z_size)
+        idxs_4 = np.tile(np.concatenate([np.arange(time_length), np.arange(1,time_length)]), batch_size*self.z_size)
         idxs_all = np.stack([idxs_1, idxs_2, idxs_3, idxs_4], axis=1)
 
         # ~10x times faster on CPU then on GPU
@@ -113,7 +115,7 @@ class BandedJointEncoder(tf_keras.Model):
             mapped_values = tf.reshape(mapped_reshaped[:, :, :-1], [-1])
             prec_sparse = tf.sparse.SparseTensor(indices=idxs_all, values=mapped_values, dense_shape=dense_shape)
             prec_sparse = tf.sparse.reorder(prec_sparse)
-            prec_tril = tf.sparse.add(tf.zeros(prec_sparse.dense_shape, dtype=tf.float32), prec_sparse)
+            prec_tril = tf.sparse_add(tf.zeros(prec_sparse.dense_shape, dtype=tf.float32), prec_sparse)
             eye = tf.eye(num_rows=prec_tril.shape.as_list()[-1], batch_shape=prec_tril.shape.as_list()[:-2])
             prec_tril = prec_tril + eye
             cov_tril = tf.linalg.triangular_solve(matrix=prec_tril, rhs=eye, lower=False)
@@ -128,7 +130,7 @@ class BandedJointEncoder(tf_keras.Model):
 
 # Decoders
 
-class Decoder(tf_keras.Model):
+class Decoder(tf.keras.Model):
     def __init__(self, output_size, hidden_sizes=(64, 64)):
         """ Decoder parent class with no specified output distribution
             :param output_size: output dimensionality
@@ -159,7 +161,7 @@ class GaussianDecoder(Decoder):
 
 # Image preprocessor
 
-class ImagePreprocessor(tf_keras.Model):
+class ImagePreprocessor(tf.keras.Model):
     def __init__(self, image_shape, hidden_sizes=(256, ), kernel_size=3.):
         """ Decoder parent class without specified output distribution
             :param image_shape: input image size
@@ -177,7 +179,7 @@ class ImagePreprocessor(tf_keras.Model):
 
 # VAE models
 
-class VAE(tf_keras.Model):
+class VAE(tf.keras.Model):
     def __init__(self, latent_dim, data_dim, time_length,
                  encoder_sizes=(64, 64), encoder=DiagonalEncoder,
                  decoder_sizes=(64, 64), decoder=BernoulliDecoder,
@@ -229,7 +231,7 @@ class VAE(tf_keras.Model):
 
     def generate(self, noise=None, num_samples=1):
         if noise is None:
-            noise = tf.random.normal(shape=(num_samples, self.latent_dim))
+            noise = tf.random_normal(shape=(num_samples, self.latent_dim))
         return self.decode(noise)
     
     def _get_prior(self):
@@ -281,7 +283,7 @@ class VAE(tf_keras.Model):
         qz_x = self.encode(x)
         z = qz_x.sample()
         px_z = self.decode(z)
-        
+
         nll = -px_z.log_prob(x)  # shape=(M*K*BS, TL, D)
         nll = tf.where(tf.math.is_finite(nll), nll, tf.zeros_like(nll))
         if m_mask is not None:
@@ -290,7 +292,7 @@ class VAE(tf_keras.Model):
 
         if self.K > 1:
             kl = qz_x.log_prob(z) - pz.log_prob(z)  # shape=(M*K*BS, TL or d)
-            kl = tf.where(tf.math.is_finite(kl), kl, tf.zeros_like(kl))
+            kl = tf.where(tf.is_finite(kl), kl, tf.zeros_like(kl))
             kl = tf.reduce_sum(kl, 1)  # shape=(M*K*BS)
 
             weights = -nll - kl  # shape=(M*K*BS)
@@ -358,7 +360,7 @@ class GP_VAE(HI_VAE):
     def decode(self, z):
         num_dim = len(z.shape)
         assert num_dim > 2
-        perm = list(range(num_dim - 2)) + [num_dim - 1, num_dim - 2]    
+        perm = list(range(num_dim - 2)) + [num_dim - 1, num_dim - 2]
         return self.decoder(tf.transpose(z, perm=perm))
 
     def _get_prior(self):
@@ -385,13 +387,12 @@ class GP_VAE(HI_VAE):
                     multiplier = int(np.ceil(self.latent_dim / self.kernel_scales))
                     total += multiplier
                 tiled_matrices.append(tf.tile(tf.expand_dims(kernel_matrices[i], 0), [multiplier, 1, 1]))
-            kernel_matrix_tiled = tf.concat(tiled_matrices, axis=0)
+            kernel_matrix_tiled = np.concatenate(tiled_matrices)
             assert len(kernel_matrix_tiled) == self.latent_dim
 
-            # depatched??
-            self.prior = tfd.MultivariateNormalTriL(
+            self.prior = tfd.MultivariateNormalFullCovariance(
                 loc=tf.zeros([self.latent_dim, self.time_length], dtype=tf.float32),
-                scale_tril=tf.linalg.cholesky(kernel_matrix_tiled))
+                covariance_matrix=kernel_matrix_tiled)
         return self.prior
 
     def kl_divergence(self, a, b):
