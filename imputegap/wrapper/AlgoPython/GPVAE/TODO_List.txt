@@ -10,6 +10,8 @@
 
 - adapt MSE Score (so far it only counts on the recovered data -> often very small) -> maybe also add MSE without the miss (recovered vs. original without the miss)
 
+- Check the normalization corresponding with the Evaluation Metric -> small deviations in high value changes contribute more to the error than large errors in small Variation datasets
+
 - Tests for the Report:
     -
 ------------------------------------------
