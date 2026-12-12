@@ -14,7 +14,7 @@ import tensorflow.compat.v1 as tf
 
 
 # TODO: include Norm as adaptable parameter
-def recoverGPVAE(ts_m, model_type="gp-vae", seq_len=-1, batch_size=-1, epochs=40, length_scale=2.0, window_size=-1, sliding_windows=1, norm=True, tr_ratio=0.7, seed=27, verbose=True):
+def recoverGPVAE(ts_m, model_type="gp-vae", seq_len=-1, batch_size=-1, epochs=40, length_scale=2.0, window_size=-1, sliding_windows=1, norm=False, tr_ratio=0.7, seed=27, verbose=True, full_recon=False):
     """Main function to recover the ImputeGAP Time Series Datasets.
     
     Input:
@@ -59,6 +59,7 @@ def recoverGPVAE(ts_m, model_type="gp-vae", seq_len=-1, batch_size=-1, epochs=40
     
     config["train"]["batch_size"] = batch_size
     config["train"]["epochs"] = epochs
+    config["model"]["beta"] = config["train"]["missing_ratio"]
 
     # true if windows already exists (e.g. Physionet, split in patients)
     if multivariate:
@@ -66,7 +67,7 @@ def recoverGPVAE(ts_m, model_type="gp-vae", seq_len=-1, batch_size=-1, epochs=40
         print("The Dataloader for the Physiodataset is not implemented so far!")
         return ts_m
     else:
-        train_loader, valid_loader, test_loader, imp_loader, n_train, norm_param = dataloader(ts_m=data_m, config=config, seq_len=seq_len, seed=seed, sliding_windows=sliding_windows, tr_ratio=tr_ratio, norm=norm, verbose=verbose)
+        train_loader, n_train, valid_loader, test_data, impute_data = dataloader(ts_m=data_m, config=config, seq_len=seq_len, seed=seed, sliding_windows=sliding_windows, tr_ratio=tr_ratio, norm=norm, verbose=verbose)
 
     if verbose:
             print(f"(IMPUTATION) GP-VAE\n\tMatrix: {ts_m.shape[0]}, {ts_m.shape[1]}\n\tmodel_type: {model_type}\n\tseq_len: {seq_len}\n\tbatch_size: {config['train']['batch_size']}\n\tepochs: {config['train']['epochs']}\n\tlength scale: {length_scale}\n\twindow_size: {window_size}\n\tsliding_windows: {sliding_windows}\n\tsigma: {config['model']['sigma']}\n\tbeta: {config['model']['beta']}\n\tnorm: {norm}\n\ttr_ratio: {tr_ratio}\n\tseed: {seed}\n\tverbose: {verbose}\n")
@@ -100,7 +101,7 @@ def recoverGPVAE(ts_m, model_type="gp-vae", seq_len=-1, batch_size=-1, epochs=40
 
     train(model=model, config=config, train_loader=train_loader, n_train=n_train, valid_loader=valid_loader, verbose=verbose)
 
-    imp_matrix = evaluate(model=model, config=config, test_loader=test_loader, imp_loader=imp_loader, norm_param=norm_param, n_timestamps=ts_m.shape, multivariate=multivariate, verbose=verbose, sliding_windows=sliding_windows)
+    imp_matrix = evaluate(model=model, config=config, test_data=test_data, impute_data=impute_data, n_timestamps=ts_m.shape, multivariate=multivariate, verbose=verbose, sliding_windows=sliding_windows)
 
     #recov[m_mask] = imp_matrix[m_mask]
 

@@ -3,6 +3,7 @@ import numpy as np
 #import tensorflow as tf
 ##IF USING TF 2 use following import to still use TF < 2.0 Functionalities
 import tensorflow.compat.v1 as tf
+import tf_keras
 #tf.disable_v2_behavior()
 
 from tensorflow_probability import distributions as tfd
@@ -172,9 +173,190 @@ def dataloader(ts_m, config, seq_len=48, seed=27, sliding_windows=1, tr_ratio=0.
     param: normalization parameter
     """
     # creates a mask for all observed values and put all nan values to 0
+    # ts_input: Input Time Series
+    # mask_red: missing values from the Input Time Series (Observed: True, Hidden: False)
+    ts_input = np.asarray(ts_m, dtype=np.float32)  
+    mask_red = ~np.isnan(ts_input)
+    ts_input = np.nan_to_num(ts_input, nan=-9999)   # put always missing values to -9999 (if data leakage and those numbers would show algorithm would learn that the "true value" is -9999 and display this in the plot later)
+
+    # randomly creates a missingnes mask (mask_green) - never apply this mask on already missing values
+    # obs_idx: vector with idx of all observed (True) values
+    # hide_idx: idx of values to be hidden (selected from obs_idx to avoid selecting already hidden values)
+    # mask_green: missing values introduced for training
+    rng = np.random.default_rng(seed)
+    obs_idx = np.flatnonzero(mask_red) 
+    hide_idx = rng.choice(obs_idx, int(obs_idx.shape[0] * config['train']['missing_ratio']), replace=False)
+
+    assert not np.any(np.isin(hide_idx, np.flatnonzero(~mask_red))), "Hidden values in the Training Mask overlap with hidden values from the Input Time Series."
+    
+    mask_green = np.ones(ts_input.size, dtype=bool)
+    mask_green[hide_idx] = False
+    mask_green = mask_green.reshape(mask_red.shape)
+
+    
+
+    # full_mask: combination of green and red mask for training (1: hidden)
+    mask_full = np.logical_and(mask_red, mask_green)
+    mask_full = (~mask_full).astype(float)
+
+    # ts_masked: time series with for training hidden values
+    ts_masked = ts_input.copy()
+    ts_masked[~mask_green] = 0    # set artificial miss to zero like in physionet
+
+    # mask_red: ImputeGAP missing - values the model never sees (1: missing, 0: observed)
+    # mask_green: Artificial missing - values hidden for training (1: missing, 0: observed)
+    mask_red = (~mask_red).astype(float)
+    mask_green = (~mask_green).astype(float)
+    
+    ts_input_w = ult_imp.window_truncation(ts_input, seq_len=seq_len, stride=sliding_windows, info=" |", verbose=verbose)
+    ts_masked_w = ult_imp.window_truncation(ts_masked, seq_len=seq_len, stride=sliding_windows, info=" |", verbose=verbose)
+    mask_green_w = ult_imp.window_truncation(mask_green, seq_len=seq_len, stride=sliding_windows, info=" |", verbose=verbose)
+    mask_red_w = ult_imp.window_truncation(mask_red, seq_len=seq_len, stride=sliding_windows, info=" |", verbose=verbose)
+    mask_full_w = ult_imp.window_truncation(mask_full, seq_len=seq_len, stride=sliding_windows, info=" |", verbose=verbose)
+
+    test_r, val_r = ult_imp.sets_splitter_based_on_training(tr_ratio, verbose=False)
+    n_samples = ts_m.shape[0]
+    total_length = len(ts_input)
+
+    test_length= round(total_length*test_r)
+    valid_length= round(total_length*val_r)
+
+    train_end = total_length - seq_len - valid_length - test_length
+    val_end = total_length - seq_len - test_length
+    test_end = total_length - seq_len
+    
+
+    ts_train = ts_masked_w[:train_end]
+    mask_train = mask_full_w[:train_end]
+
+    ts_val = ts_masked_w[train_end:val_end]
+    mask_val = mask_full_w[train_end:val_end]
+
+    test_data = {'x_test_miss': ts_masked_w[val_end:test_end],
+                 'x_test_full': ts_input_w[val_end:test_end],
+                 'm_test_artificial': mask_green_w[val_end:test_end],
+                 'm_test_miss': mask_full_w[val_end:test_end]}
+
+    impute_data = {'x_imp': ts_input_w,
+                   'm_imp': mask_red_w}
+
+    #ts_imputeGAP = ts_input_w
+    #mask_imputeGAP = mask_red_w
+
+    tf_train = tf.data.Dataset.from_tensor_slices((ts_train, mask_train))\
+                                                  .shuffle(ts_train.shape[0])\
+                                                  .batch(config['train']['batch_size'], drop_remainder=True)\
+                                                  .repeat()
+
+    tf_val = tf.data.Dataset.from_tensor_slices((ts_val, mask_val))\
+                                                 .batch(config['train']['batch_size'], drop_remainder=True)\
+                                                 .repeat()
+    tf_val = tf.compat.v1.data.make_one_shot_iterator(tf_val)
+
+    
+    return tf_train, ts_train.shape[0], tf_val, test_data, impute_data
+
+    tf_test = tf.data.Dataset.from_tensor_slices((ts_test, mask_test, ts_test_full, mask_test_green))\
+                                                 .batch(config['train']['batch_size'], drop_remainder=True)
+
+    tf_impute_gap = tf.data.Dataset.from_tensor_slices((ts_imputeGAP, mask_imputeGAP))\
+                                                        .batch(config['train']['batch_size'])
+
+    # TODO: normalisierung (maybe)
+    param = None
+    return tf_train, tf_val, tf_test, tf_impute_gap, ts_train.shape[0], param
+
+    # calculate the missinges ratio in the TS (initial missingnes + artificial missingnes) to determine beta
+    # Paper: "We thus choose β in our experiments dependent on the missingness rate to counteract this effect (ß rebalances the influence of the likelihood term and the KL term on the ELBO)" 
+    # ts_nan = np.where(hide_mask, obs_ts, np.nan)    # fill all values that are missing with nan 
+    # config['model']['beta'] = ult_imp.get_missing_ratio(ts_nan) 
+
+    # create train, test, validation split ratio based on the training ratio
+    #ts_r, val_r = ult_imp.sets_splitter_based_on_training(tr_ratio, verbose=False)
+
+
+    # calculate train, test, validation indexes
+    #test_len= max(1, round(T*ts_r))
+    #val_len = max(1, round(T*val_r))
+    #test_start = T - test_len
+    #val_start = test_start - val_len
+
+    #sl_train, sl_val, sl_test = slice(0, val_start), slice(val_start, test_start), slice(test_start, T)
+
+    # normalize dataset
+    # get normalization parameter for train set and use this to normalize the time series to avido data leakage
+    #if norm:
+    #    _, param = normalize(obs_ts[sl_train], None)
+
+    #    obs_ts, _ = normalize(obs_ts, param)
+    #    obs_ts = obs_ts.astype(np.float32)
+    #else:
+    #    param = None
+    
+
+    #win = lambda a: ult_imp.window_truncation(a, seq_len=seq_len, stride=sliding_windows, info=" |", verbose=verbose)
+
+    #def split(sl):
+    #    """Creates the separate datasets.
+    #    Input: slide indices.
+    #    Output:
+    #    x_miss: Time Series with artificially missing values
+    #    m_miss: Missing Mask (missing values = 1)
+    #    x_full: Time-Series without artificually missing values (given input)
+    #    eval_w: Information which values are artificially hidden -> 1
+    #    """
+    #    ts_full, obs_m, hide_m = win(obs_ts[sl]), win(obs_mask[sl]), win(hide_mask[sl])
+    #    return ts_full * hide_m, 1.0 - hide_m, ts_full, obs_m - hide_m
+
+    #x_train, m_train, _, _ = split(sl_train)
+    #x_val, m_val, _, _ = split(sl_val)
+    #x_test, m_test, x_full_test, eval_w_test = split(sl_test)
+
+    #x_imp, mask_imp = win(obs_ts), win(obs_mask)
+
+    tf_train = tf.data.Dataset.from_tensor_slices((x_train, m_train))\
+                                                  .shuffle(x_train.shape[0])\
+                                                  .batch(config['train']['batch_size'], drop_remainder=True)\
+                                                  .repeat()
+
+    tf_val = tf.data.Dataset.from_tensor_slices((x_val, m_val))\
+                                                 .batch(config['train']['batch_size'], drop_remainder=True)\
+                                                 .repeat()
+
+    tf_test = tf.data.Dataset.from_tensor_slices((x_test, m_test, x_full_test, eval_w_test))\
+                                                 .batch(config['train']['batch_size'], drop_remainder=True)
+
+    tf_impute_gap = tf.data.Dataset.from_tensor_slices((x_imp, 1.0 - mask_imp))\
+                                                        .batch(config['train']['batch_size'])
+
+
+    return tf_train, tf_val, tf_test, tf_impute_gap, x_train.shape[0], param
+
+# function to create a custom dataloader for imputGAP Datasets
+def dataloader_old(ts_m, config, seq_len=48, seed=27, sliding_windows=1, tr_ratio=0.7, norm=True, verbose=True):
+    """Function to create a custom dataloader to be able to apply the model on imputGAP Datasets.
+    
+    ts_m: ImputeGAP dataset with missing values
+    seq_len: sequence length of the windows
+    missing_ratio: applied missing ratio for the training, testing, and evaluation
+    seed: random seed
+    sliding_window: sliding window for the window creation
+    tr_ratio: training ratio
+    batch_size: batch size
+    verbose: verbose
+
+    Returns 
+    tf_x_train_miss: training dataset
+    tf_x_val_miss: validation dataset
+    tf_x_test_miss: testing dataset
+    tf_impute_gap: full dataset for the final imputeGAP reconstruction
+    train_end: number of training windows
+    param: normalization parameter
+    """
+    # creates a mask for all observed values and put all nan values to 0
     obs_ts = np.asarray(ts_m, dtype=np.float32)
     obs_mask = ~np.isnan(obs_ts)     # Missing Mask (True: value, False: missing) - no artificially introduced missingness
-    obs_ts = np.nan_to_num(obs_ts)  # Input Time-Series with 0.0 for nan values 
+    obs_ts = np.nan_to_num(obs_ts, -9999)  # Input Time-Series with 0.0 for nan values 
     T = obs_ts.shape[0]
 
     # randomly creates a missingnes mask
@@ -331,9 +513,9 @@ def train(model, config, train_loader, n_train, valid_loader, foldername="", ver
         # so far no GPU support - not migrated version, so no GPU comaptibility with UBLIX GPU
         #print("GPU support: ", tf.test.is_gpu_available())
 
-    _ = tf.compat.v1.train.get_or_create_global_step()
+    #_ = tf.compat.v1.train.get_or_create_global_step()
     trainable_vars = model.get_trainable_vars()
-    optimizer = tf.keras.optimizers.Adam(learning_rate=float(config["train"]["learning_rate"]))
+    optimizer = tf_keras.optimizers.Adam(learning_rate=float(config["train"]["learning_rate"]))
      
     if verbose:
         print("Encoder: ", model.encoder.net.summary())
@@ -351,7 +533,7 @@ def train(model, config, train_loader, n_train, valid_loader, foldername="", ver
 
     eval_interval = num_steps // config["train"]["epochs"]
 
-    valid_loader = iter(valid_loader)
+    #valid_loader = iter(valid_loader)
 
     losses_train = []
     losses_val = []
@@ -360,10 +542,11 @@ def train(model, config, train_loader, n_train, valid_loader, foldername="", ver
     for i, (x_seq, m_seq) in pbar:
         try:
             with tf.GradientTape() as tape:
-                #tape.watch(trainable_vars)
+                tape.watch(trainable_vars)  # ???
                 loss = model.compute_loss(x_seq, m_mask=m_seq)
                 losses_train.append(loss.numpy())
-            grads = tape.gradient(loss, [v.value for v in trainable_vars])
+            #grads = tape.gradient(loss, [v.value for v in trainable_vars])
+            grads = tape.gradient(loss, trainable_vars)
             grads = [np.nan_to_num(grad) for grad in grads]
             grads, global_norm = tf.clip_by_global_norm(grads, float(config["train"]["gradient_clip"])) 
             optimizer.apply_gradients(zip(grads, trainable_vars))
@@ -372,12 +555,12 @@ def train(model, config, train_loader, n_train, valid_loader, foldername="", ver
                 x_val_batch, m_val_batch = valid_loader.get_next()
                 val_loss, val_nll, val_kl = model.compute_loss(x_val_batch, m_mask=m_val_batch, return_parts=True)
                 losses_val.append(val_loss.numpy())
-                pbar.set_postfix(train=f"{float(loss):.3f}", val=f"{float(val_loss):.3f}",
+                pbar.set_postfix(val=f"{float(val_loss):.3f}",
                                  nll=f"{float(val_nll):.3f}", kl=f"{float(val_kl):.3f}")
-
+                
                 # Update learning rate (used only for physionet with decay=0.5)
                 if i > 0 and i % (10*eval_interval) == 0:
-                    optimizer.learning_rate = max(0.5 * optimizer.learning_rate.numpy(), 0.1 * float(config["train"]["learning_rate"]))
+                    optimizer.learning_rate.assign(max(0.5 * float(optimizer.learning_rate), 0.1 * float(config["train"]["learning_rate"])))
         
         except KeyboardInterrupt:
             print("\n Training interrupted, saving current state.")
@@ -387,19 +570,67 @@ def train(model, config, train_loader, n_train, valid_loader, foldername="", ver
     # if foldername != "":
 
 # TODO adapt the MSE Score
-def evaluate(model, config, test_loader, imp_loader=None, norm_param=None, foldername="", n_timestamps=0, multivariate=False, verbose=True, sliding_windows=1):
+def evaluate(model, config, test_data, impute_data=None, foldername="", n_timestamps=0, multivariate=False, verbose=True, sliding_windows=1):
     """Function to evaluate the trained model and recover the given time-series"
     
 
     Returns the recovered time series
     """
-    n_batches = int(tf.data.experimental.cardinality(test_loader))
 
     if verbose:
         if n_timestamps == 0:
             print(f"\n\nevaluation of the GP-VAE model:")
         else:
             print(f"\n\nreconstruction of the imputed matrix:")
+
+    x_test_miss = test_data["x_test_miss"]
+    x_test_full = test_data["x_test_full"]
+    m_test_artificial = test_data["m_test_artificial"]
+
+    # Split data on batches
+    x_test_miss_batches = np.array_split(x_test_miss, config["train"]["batch_size"], axis=0)
+    x_test_full_batches = np.array_split(x_test_full, config["train"]["batch_size"], axis=0)
+    m_test_batches = np.array_split(m_test_artificial, config["train"]["batch_size"], axis=0)
+    
+    get_test_batches = lambda: zip(x_test_miss_batches, x_test_full_batches, m_test_batches)
+
+    # Compute NLL and MSE on missing values
+    n_missings = m_test_artificial.sum()
+    nll_miss = np.sum([model.compute_nll(x, y=y, m_mask=m).numpy()
+                       for x, y, m in get_test_batches()]) / n_missings
+    mse_miss = np.sum([model.compute_mse(x, y=y, m_mask=m, binary=False).numpy()
+                       for x, y, m in get_test_batches()]) / n_missings
+    
+    if verbose:
+        print("NLL miss: {:.4f}".format(nll_miss))
+        print("MSE miss: {:.4f}".format(mse_miss))
+
+    if impute_data is None:
+        return
+
+    x_impute = impute_data["x_imp"]
+    m_impute = impute_data["m_imp"]
+
+    x_impute_batches = np.array_split(x_impute, config["train"]["batch_size"], axis=0)
+    z_mean = [model.encode(x_batch).mean().numpy() for x_batch in x_impute_batches]
+    recover = np.vstack([model.decode(z_batch).mean().numpy() for z_batch in z_mean])
+
+    recover[m_impute == 0] = x_impute[m_impute == 0]
+
+    if not multivariate:
+        recover = ult_imp.reconstruction_window_based(preds=recover, nbr_timestamps=n_timestamps[0], sliding_windows=sliding_windows)
+
+    return recover
+
+
+    recover 
+    # Save imputed values
+    z_mean = [model.encode(x_batch).mean().numpy() for x_batch in x_test_miss_batches]
+    x_test_imputed = np.vstack([model.decode(z_batch).mean().numpy() for z_batch in z_mean])
+
+    # impute gt observed values
+    x_test_imputed[m_test_miss == 0] = x_test_miss[m_test_miss == 0]
+
 
     nll_total = 0.0
     mse_total = 0.0

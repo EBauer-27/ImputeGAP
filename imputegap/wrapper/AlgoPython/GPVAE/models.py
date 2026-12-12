@@ -10,13 +10,14 @@ from imputegap.wrapper.AlgoPython.GPVAE.gp_kernel import *
 from tensorflow_probability import distributions as tfd
 #import tensorflow as tf
 import tensorflow.compat.v1 as tf
+import tf_keras
 #tf.disable_v2_behavior()
 import numpy as np
 
 
 # Encoders
 
-class DiagonalEncoder(tf.keras.Model):
+class DiagonalEncoder(tf_keras.Model):
     def __init__(self, z_size, hidden_sizes=(64, 64), **kwargs):
         """ Encoder with factorized Normal posterior over temporal dimension
             Used by disjoint VAE and HI-VAE with Standard Normal prior
@@ -35,7 +36,7 @@ class DiagonalEncoder(tf.keras.Model):
           scale_diag=tf.nn.softplus(mapped[..., self.z_size:]))
 
 
-class JointEncoder(tf.keras.Model):
+class JointEncoder(tf_keras.Model):
     def __init__(self, z_size, hidden_sizes=(64, 64), window_size=3, transpose=False, **kwargs):
         """ Encoder with 1d-convolutional network and factorized Normal posterior
             Used by joint VAE and HI-VAE with Standard Normal prior or GP-VAE with factorized Normal posterior
@@ -64,7 +65,7 @@ class JointEncoder(tf.keras.Model):
                     scale_diag=tf.nn.softplus(mapped[..., self.z_size:]))
 
 
-class BandedJointEncoder(tf.keras.Model):
+class BandedJointEncoder(tf_keras.Model):
     def __init__(self, z_size, hidden_sizes=(64, 64), window_size=3, data_type=None, **kwargs):
         """ Encoder with 1d-convolutional network and multivariate Normal posterior
             Used by GP-VAE with proposed banded covariance matrix
@@ -130,7 +131,7 @@ class BandedJointEncoder(tf.keras.Model):
 
 # Decoders
 
-class Decoder(tf.keras.Model):
+class Decoder(tf_keras.Model):
     def __init__(self, output_size, hidden_sizes=(64, 64)):
         """ Decoder parent class with no specified output distribution
             :param output_size: output dimensionality
@@ -161,7 +162,7 @@ class GaussianDecoder(Decoder):
 
 # Image preprocessor
 
-class ImagePreprocessor(tf.keras.Model):
+class ImagePreprocessor(tf_keras.Model):
     def __init__(self, image_shape, hidden_sizes=(256, ), kernel_size=3.):
         """ Decoder parent class without specified output distribution
             :param image_shape: input image size
@@ -179,7 +180,7 @@ class ImagePreprocessor(tf.keras.Model):
 
 # VAE models
 
-class VAE(tf.keras.Model):
+class VAE(tf_keras.Model):
     def __init__(self, latent_dim, data_dim, time_length,
                  encoder_sizes=(64, 64), encoder=DiagonalEncoder,
                  decoder_sizes=(64, 64), decoder=BernoulliDecoder,
