@@ -14,7 +14,7 @@ import tensorflow.compat.v1 as tf
 
 
 # TODO: include Norm as adaptable parameter
-def recoverGPVAE(ts_m, model_type="gp-vae", seq_len=-1, batch_size=-1, epochs=40, length_scale=2.0, window_size=-1, sliding_windows=1, norm=False, tr_ratio=0.7, seed=27, verbose=True, full_recon=False):
+def recoverGPVAE(ts_m, model_type="gp-vae", seq_len=-1, batch_size=-1, epochs=100, length_scale=2.0, window_size=-1, sliding_windows=1, norm=False, tr_ratio=0.7, seed=27, verbose=True, full_recon=False):
     """Main function to recover the ImputeGAP Time Series Datasets.
     
     Input:

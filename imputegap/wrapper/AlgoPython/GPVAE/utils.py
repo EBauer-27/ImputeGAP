@@ -177,7 +177,8 @@ def dataloader(ts_m, config, seq_len=48, seed=27, sliding_windows=1, tr_ratio=0.
     # mask_red: missing values from the Input Time Series (Observed: True, Hidden: False)
     ts_input = np.asarray(ts_m, dtype=np.float32)  
     mask_red = ~np.isnan(ts_input)
-    ts_input = np.nan_to_num(ts_input, nan=-9999)   # put always missing values to -9999 (if data leakage and those numbers would show algorithm would learn that the "true value" is -9999 and display this in the plot later)
+    ts_input = np.nan_to_num(ts_input, nan=0)   # put always missing values to -9999 (if data leakage and those numbers would show algorithm would learn that the "true value" is -9999 and display this in the plot later)
+    # Problem: If I put -9999 as recomended the VAE gets those values in and learns an incorrect dynamic -> zero is better than -9999
 
     # randomly creates a missingnes mask (mask_green) - never apply this mask on already missing values
     # obs_idx: vector with idx of all observed (True) values
@@ -195,18 +196,20 @@ def dataloader(ts_m, config, seq_len=48, seed=27, sliding_windows=1, tr_ratio=0.
 
     
 
-    # full_mask: combination of green and red mask for training (1: hidden)
+    # mask_full: combination of green and red mask for training (1: hidden)
     mask_full = np.logical_and(mask_red, mask_green)
     mask_full = (~mask_full).astype(float)
 
     # ts_masked: time series with for training hidden values
     ts_masked = ts_input.copy()
-    ts_masked[~mask_green] = 0    # set artificial miss to zero like in physionet
+    ts_masked[~mask_green] = 0.0    # set artificial miss to zero like in physionet
 
     # mask_red: ImputeGAP missing - values the model never sees (1: missing, 0: observed)
     # mask_green: Artificial missing - values hidden for training (1: missing, 0: observed)
-    mask_red = (~mask_red).astype(float)
     mask_green = (~mask_green).astype(float)
+    mask_red = (~mask_red).astype(float)
+    
+    
     
     ts_input_w = ult_imp.window_truncation(ts_input, seq_len=seq_len, stride=sliding_windows, info=" |", verbose=verbose)
     ts_masked_w = ult_imp.window_truncation(ts_masked, seq_len=seq_len, stride=sliding_windows, info=" |", verbose=verbose)
@@ -218,25 +221,33 @@ def dataloader(ts_m, config, seq_len=48, seed=27, sliding_windows=1, tr_ratio=0.
     n_samples = ts_m.shape[0]
     total_length = len(ts_input)
 
-    test_length= round(total_length*test_r)
-    valid_length= round(total_length*val_r)
+    n_win = ts_masked_w.shape[0]
+    n_test= max(1, round(n_win*test_r))
+    n_val = max(1, round(n_win*val_r))
+    gap = int(np.ceil(seq_len / sliding_windows)) - 1
 
-    train_end = total_length - seq_len - valid_length - test_length
-    val_end = total_length - seq_len - test_length
-    test_end = total_length - seq_len
+    test_start = n_win - n_test
+    val_end    = test_start - gap
+    val_start  = val_end - n_val
+    train_end  = val_start - gap
+    assert train_end > 0, "Series too short for this seq_len / tr_ratio"
     
 
     ts_train = ts_masked_w[:train_end]
     mask_train = mask_full_w[:train_end]
 
-    ts_val = ts_masked_w[train_end:val_end]
-    mask_val = mask_full_w[train_end:val_end]
+    ts_val = ts_masked_w[val_start:val_end]
+    mask_val = mask_full_w[val_start:val_end]
 
-    test_data = {'x_test_miss': ts_masked_w[val_end:test_end],
-                 'x_test_full': ts_input_w[val_end:test_end],
-                 'm_test_artificial': mask_green_w[val_end:test_end],
-                 'm_test_miss': mask_full_w[val_end:test_end]}
+    test_data = {'x_test_miss': ts_masked_w[test_start:],
+                 'x_test_full': ts_input_w[test_start:],
+                 'm_test_artificial': mask_green_w[test_start:],
+                 'm_test_miss': mask_full_w[test_start:]}
 
+
+    # try to put hidden values from imputGAP to -9999 and see how the model reconstructs them
+    ts_imp = ts_input_w.copy()
+    ts_imp[mask_red_w==1] = -9999
     impute_data = {'x_imp': ts_input_w,
                    'm_imp': mask_red_w}
 
@@ -615,12 +626,12 @@ def evaluate(model, config, test_data, impute_data=None, foldername="", n_timest
     z_mean = [model.encode(x_batch).mean().numpy() for x_batch in x_impute_batches]
     recover = np.vstack([model.decode(z_batch).mean().numpy() for z_batch in z_mean])
 
-    recover[m_impute == 0] = x_impute[m_impute == 0]
+    #recover[m_impute == 0] = x_impute[m_impute == 0]
 
     if not multivariate:
         recover = ult_imp.reconstruction_window_based(preds=recover, nbr_timestamps=n_timestamps[0], sliding_windows=sliding_windows)
 
-    return recover
+    return np.asarray(recover, dtype=np.float32)  
 
 
     recover 

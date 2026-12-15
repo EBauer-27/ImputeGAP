@@ -13,7 +13,7 @@ ts = TimeSeries()
 # load and normalize the dataset from the library
 #ts.load_series(utils.search_path("stock-exchange"), normalizer=None)
 ts.load_series(utils.search_path("eeg-alcohol"), normalizer="z_score")
-#ts.load_series(utils.search_path("traffic"), normalizer=None)
+#ts.load_series(utils.search_path("traffic"), normalizer="z_score")
 #ts.load_series(utils.search_path("sport-activity"), normalizer="z_score")
 
 ts_m = GenGap.mcar(ts.data, rate_dataset=0.4, rate_series=0.3, block_size=10, seed=True)
@@ -21,8 +21,8 @@ ts_m = GenGap.mcar(ts.data, rate_dataset=0.4, rate_series=0.3, block_size=10, se
 
 # TODO enable stop also when the algorithms trains
 imputer = Imputation.DeepLearning.GPVAE(ts_m)
-imputer.impute()
-#imputer.impute(user_def=True, params={"model_type": "gp-vae", "seq_len": -1, "batch_size": -1,"epoch": 10, "length_scale": 2.0, "window_size": -1, "sliding_window": 1, "norm": True})
+#imputer.impute()
+imputer.impute(user_def=True, params={"model_type": "gp-vae", "seq_len": -1, "batch_size": -1,"epoch": 2, "length_scale": 2.0, "window_size": -1, "sliding_window": 1, "norm": True})
 #imputer.impute(user_def=False, params={"input_data": ts.data, "optimizer": "ray_tune"})
 
 #imputer = Imputation.DeepLearning.GAIN(ts_m)
@@ -32,7 +32,7 @@ imputer.score(ts.data, imputer.recov_data)
 ts.print_results(imputer.metrics)
 
 # plot the recovered time series
-ts.plot(input_data=ts.data, incomp_data=ts_m, nbr_series=9, recov_data=imputer.recov_data, subplot=True)
+ts.plot(input_data=ts.data, incomp_data=ts_m, nbr_series=1, nbr_val=200, recov_data=imputer.recov_data)
 
 # TODO fix problem with benchmark
 # Recomending to use GAIN, BRITS and MeanImpute and Forward Imputation

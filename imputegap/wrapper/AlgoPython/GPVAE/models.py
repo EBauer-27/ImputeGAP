@@ -278,7 +278,7 @@ class VAE(tf_keras.Model):
         if m_mask is not None:
             m_mask = tf.identity(m_mask)  # in case m_mask is not a Tensor already...
             m_mask = tf.tile(m_mask, [self.M * self.K, 1, 1])  # shape=(M*K*BS, TL, D)
-            m_mask = tf.cast(m_mask, tf.bool)
+            m_mask = tf.cast(m_mask, tf.bool)   
 
         pz = self._get_prior()
         qz_x = self.encode(x)
